@@ -1,0 +1,160 @@
+services:
+  # SQL Server Database
+  sqlserver:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    container_name: microecommerce-sqlserver
+    ports:
+      - "1434:1433"
+    environment:
+      - ACCEPT_EULA=Y
+      - MSSQL_SA_PASSWORD=MicroEcommerce123!
+    volumes:
+      - sqlserver-data:/var/opt/mssql
+    healthcheck:
+      test: /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P "MicroEcommerce123!" -C -Q "SELECT 1" || exit 1
+      interval: 10s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+    networks:
+      - microecommerce-network
+
+  # RabbitMQ Message Broker
+  rabbitmq:
+    image: rabbitmq:3-management
+    container_name: microecommerce-rabbitmq
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    environment:
+      RABBITMQ_DEFAULT_USER: guest
+      RABBITMQ_DEFAULT_PASS: guest
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+    networks:
+      - microecommerce-network
+
+  # API Gateway
+  apigateway:
+    build:
+      context: .
+      dockerfile: src/ApiGateway/Dockerfile
+    container_name: microecommerce-apigateway
+    ports:
+      - "5000:80"
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Production
+      - ASPNETCORE_URLS=http://+:80
+      - Jwt__Key=SuperSecretKeyForDevelopment12345!
+      - Jwt__Issuer=MicroECommerce
+      - Jwt__Audience=MicroECommerce
+    depends_on:
+      - userservice
+      - productservice
+      - orderservice
+      - paymentservice
+    networks:
+      - microecommerce-network
+
+  # User Service
+  userservice:
+    build:
+      context: .
+      dockerfile: src/Services/UserService/Dockerfile
+    container_name: microecommerce-userservice
+    ports:
+      - "5001:80"
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Development
+      - ASPNETCORE_URLS=http://+:80
+      - ConnectionStrings__DefaultConnection=Server=sqlserver;Database=UserServiceDb;User Id=sa;Password=MicroEcommerce123!;TrustServerCertificate=True
+      - Jwt__Key=SuperSecretKeyForDevelopment12345!
+      - Jwt__Issuer=MicroECommerce
+      - Jwt__Audience=MicroECommerce
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+    networks:
+      - microecommerce-network
+
+  # Product Service
+  productservice:
+    build:
+      context: .
+      dockerfile: src/Services/ProductService/Dockerfile
+    container_name: microecommerce-productservice
+    ports:
+      - "5002:80"
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Development
+      - ASPNETCORE_URLS=http://+:80
+      - ConnectionStrings__DefaultConnection=Server=sqlserver;Database=ProductServiceDb;User Id=sa;Password=MicroEcommerce123!;TrustServerCertificate=True
+      - Jwt__Key=SuperSecretKeyForDevelopment12345!
+      - Jwt__Issuer=MicroECommerce
+      - Jwt__Audience=MicroECommerce
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+    networks:
+      - microecommerce-network
+
+  # Order Service
+  orderservice:
+    build:
+      context: .
+      dockerfile: src/Services/OrderService/Dockerfile
+    container_name: microecommerce-orderservice
+    ports:
+      - "5003:80"
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Development
+      - ASPNETCORE_URLS=http://+:80
+      - ConnectionStrings__DefaultConnection=Server=sqlserver;Database=OrderServiceDb;User Id=sa;Password=MicroEcommerce123!;TrustServerCertificate=True
+      - Jwt__Key=SuperSecretKeyForDevelopment12345!
+      - Jwt__Issuer=MicroECommerce
+      - Jwt__Audience=MicroECommerce
+      - RabbitMQ__Host=rabbitmq
+      - RabbitMQ__Port=5672
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - microecommerce-network
+
+  # Payment Service
+  paymentservice:
+    build:
+      context: .
+      dockerfile: src/Services/PaymentService/Dockerfile
+    container_name: microecommerce-paymentservice
+    ports:
+      - "5004:80"
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Development
+      - ASPNETCORE_URLS=http://+:80
+      - ConnectionStrings__DefaultConnection=Server=sqlserver;Database=PaymentServiceDb;User Id=sa;Password=MicroEcommerce123!;TrustServerCertificate=True
+      - Jwt__Key=SuperSecretKeyForDevelopment12345!
+      - Jwt__Issuer=MicroECommerce
+      - Jwt__Audience=MicroECommerce
+      - RabbitMQ__Host=rabbitmq
+      - RabbitMQ__Port=5672
+    depends_on:
+      sqlserver:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - microecommerce-network
+
+networks:
+  microecommerce-network:
+    driver: bridge
+
+volumes:
+  sqlserver-data:
